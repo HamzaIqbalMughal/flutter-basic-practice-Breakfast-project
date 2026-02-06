@@ -4,6 +4,14 @@ const { PrismaClient } = require("@prisma/client");
 
 const prisma = new PrismaClient();
 
+const roles = [
+  "Super Admin",
+  "Secretary",
+  "District Food Controller",
+  "MukhtiarKar",
+  "Center Incharge",
+];
+
 function normalizeName(value) {
   if (value === null || value === undefined) {
     return null;
@@ -32,6 +40,15 @@ function toMapKey(parts) {
 }
 
 async function main() {
+  for (const name of roles) {
+    await prisma.role.upsert({
+      where: { name },
+      update: {},
+      create: { name },
+    });
+  }
+  console.log("Roles seeded successfully");
+
   const defaultPath = path.resolve(
     __dirname,
     "sindh_profile_202602041319.json"
@@ -46,10 +63,10 @@ async function main() {
 
   const rows = loadRows(dataPath);
   const normalized = rows.map((row) => ({
-    division: normalizeName(row.division),
-    district: normalizeName(row.district),
-    taluka: normalizeName(row.taluka),
-    deh: normalizeName(row.deh),
+    division: normalizeName(row.division)?.toUpperCase(),
+    district: normalizeName(row.district)?.toUpperCase(),
+    taluka: normalizeName(row.taluka)?.toUpperCase(),
+    deh: normalizeName(row.deh)?.toUpperCase(),
   }));
 
   const valid = normalized.filter(
@@ -86,7 +103,7 @@ async function main() {
     }
     const key = toMapKey([divisionId, row.district]);
     if (!districtMap.has(key)) {
-      districtMap.set(key, { name: row.district, divisionId });
+      districtMap.set(key, { name: row.district, division_id: divisionId });
     }
   }
 
@@ -95,11 +112,11 @@ async function main() {
     skipDuplicates: true,
   });
   const districts = await prisma.district.findMany({
-    select: { id: true, name: true, divisionId: true },
+    select: { id: true, name: true, division_id: true },
   });
   const districtIdByKey = new Map(
     districts.map((district) => [
-      toMapKey([district.divisionId, district.name]),
+      toMapKey([district.division_id, district.name]),
       district.id,
     ])
   );
@@ -107,13 +124,15 @@ async function main() {
   const talukaMap = new Map();
   for (const row of valid) {
     const divisionId = divisionIdByName.get(row.division);
-    const districtId = districtIdByKey.get(toMapKey([divisionId, row.district]));
+    const districtId = districtIdByKey.get(
+      toMapKey([divisionId, row.district])
+    );
     if (!districtId) {
       continue;
     }
     const key = toMapKey([districtId, row.taluka]);
     if (!talukaMap.has(key)) {
-      talukaMap.set(key, { name: row.taluka, districtId });
+      talukaMap.set(key, { name: row.taluka, district_id: districtId });
     }
   }
 
@@ -122,11 +141,11 @@ async function main() {
     skipDuplicates: true,
   });
   const talukas = await prisma.taluka.findMany({
-    select: { id: true, name: true, districtId: true },
+    select: { id: true, name: true, district_id: true },
   });
   const talukaIdByKey = new Map(
     talukas.map((taluka) => [
-      toMapKey([taluka.districtId, taluka.name]),
+      toMapKey([taluka.district_id, taluka.name]),
       taluka.id,
     ])
   );
@@ -134,14 +153,16 @@ async function main() {
   const dehMap = new Map();
   for (const row of valid) {
     const divisionId = divisionIdByName.get(row.division);
-    const districtId = districtIdByKey.get(toMapKey([divisionId, row.district]));
+    const districtId = districtIdByKey.get(
+      toMapKey([divisionId, row.district])
+    );
     const talukaId = talukaIdByKey.get(toMapKey([districtId, row.taluka]));
     if (!talukaId) {
       continue;
     }
     const key = toMapKey([talukaId, row.deh]);
     if (!dehMap.has(key)) {
-      dehMap.set(key, { name: row.deh, talukaId });
+      dehMap.set(key, { name: row.deh, taluka_id: talukaId });
     }
   }
 
@@ -150,6 +171,7 @@ async function main() {
     skipDuplicates: true,
   });
 
+  console.log("Divisions, Districts, Talukas, and Dehs seeded successfully");
   console.log("Seed complete:");
   console.log(`  Divisions: ${divisionMap.size}`);
   console.log(`  Districts: ${districtMap.size}`);
